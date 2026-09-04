@@ -6,7 +6,8 @@ A template for AI-driven Go projects. It pairs a [sysbox](https://github.com/nes
 
 - `dev-container/` — outer container definition: the long-lived sysbox container your team SSHs into or `exec`s into for all dev work
 - `dev-container-inner/` — inner stack templates: per-worktree compose files the agent brings up inside the outer container (database, app, tooling)
-- `bootstrap/` — the 16-step interview and rewrite protocol that turns this template into a real project; run it once, then discard
+- `bootstrap/` — the 17-step interview and rewrite protocol that turns this template into a real project; run it once, then discard
+- `CHANGELOG.md` + `TEMPLATE_VERSION` — versioned template changes and the catch-up protocol an already-scaffolded project uses to pull them in
 
 ## Prerequisites (Linux host)
 
@@ -22,7 +23,7 @@ Tell your AI agent:
 Use `github.com/mehr-it/ai-template-go` to start a new Go AI project called `<name>` into `./<name>/`.
 ```
 
-Substitute your fork URL for `github.com/mehr-it/ai-template-go` and your actual project name for `<name>`. The agent reads `bootstrap/AGENTS.md`, runs the 16-step interview, rewrites all placeholder values, and leaves you with a ready-to-run repo.
+Substitute your fork URL for `github.com/mehr-it/ai-template-go` and your actual project name for `<name>`. The agent reads `bootstrap/AGENTS.md`, runs the 17-step interview, rewrites all placeholder values, and leaves you with a ready-to-run repo.
 
 ## After bootstrap
 
@@ -39,6 +40,18 @@ make dev-up
 ```
 
 From there the agent can run builds, tests, and migrations inside the inner stack without touching your host.
+
+## Staying current with the template
+
+Bootstrap resets git history, so a scaffolded project has no upstream to merge from. Instead it keeps a `.template-version` stamp recording which template version it came from, and this repo keeps a numbered `CHANGELOG.md` where every entry carries retrofit and verify steps.
+
+To pull in later template changes, tell the agent in your project:
+
+```
+Check the template for updates and apply them.
+```
+
+It reads the **Template updates** section of the project's `AGENTS.md`, clones this repo, and applies each changelog entry above its recorded version in order. Bootstrap is never re-run.
 
 ## macOS note
 

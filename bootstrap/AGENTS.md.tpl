@@ -47,6 +47,33 @@ make dev-down
 - `cmd/__project_prefix__/` — main binary entrypoint (if skeleton was generated)
 - `bootstrap/` — bootstrap scripts and interview protocol, kept as reference (KEEP_BOOTSTRAP=yes default); add more services later via `bootstrap/services/README.md`
 
-## Bootstrap history
+## Template updates
 
-Bootstrapped from `mehr-it/ai-template-go`. Template updates are cherry-picked manually. No re-bootstrap.
+This repo was scaffolded from a template and shares no git history with it, so template fixes
+and new features never arrive on their own — you pull them in deliberately. Do not re-run
+bootstrap; it is one-shot and would overwrite project code.
+
+`.template-version` at the repo root records the sync point:
+
+```bash
+. ./.template-version    # TEMPLATE_REPO, TEMPLATE_VERSION, TEMPLATE_SHA, BOOTSTRAPPED_AT
+```
+
+To find out whether the template has moved on, clone it and compare:
+
+```bash
+. ./.template-version
+UPSTREAM="$(mktemp -d)/ai-template"
+git clone --depth 1 "${TEMPLATE_REPO}" "${UPSTREAM}"
+if [ "$(cat "${UPSTREAM}/TEMPLATE_VERSION")" = "${TEMPLATE_VERSION}" ]; then
+  echo "up to date at v${TEMPLATE_VERSION}"; rm -rf "${UPSTREAM}"
+else
+  sed -n '/^## Catch-up protocol/,/^## Adding an entry/p' "${UPSTREAM}/CHANGELOG.md"
+fi
+```
+
+That prints the authoritative catch-up protocol. In short: every changelog entry numbered
+above your recorded version carries a **Retrofit** block you apply by hand and a **Verify**
+block you run afterwards. Apply them in ascending order, never skip one, and stop at the first
+Verify failure. When finished, bump `TEMPLATE_VERSION` and `TEMPLATE_SHA` in `.template-version`
+and commit them together with the retrofitted changes.

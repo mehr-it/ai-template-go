@@ -38,7 +38,9 @@ Required keys for non-interactive mode:
 | `FRESH_GIT` | `yes` or `no` |
 | `COMMIT` | `yes` or `no` |
 | `KEEP_BOOTSTRAP` | `yes` or `no` |
-| `BOOTSTRAP_TEMPLATE_SHA` | Git SHA of the template at bootstrap time (captured in step 0) |
+| `BOOTSTRAP_TEMPLATE_SHA` | Git SHA of the template at bootstrap time (captured in step 0, never asked) |
+| `BOOTSTRAP_TEMPLATE_VERSION` | Template version at bootstrap time (captured in step 0, never asked) |
+| `BOOTSTRAP_TEMPLATE_REPO` | Template origin URL (captured in step 0, never asked) |
 
 ---
 
@@ -52,12 +54,17 @@ Assert the sentinel file exists:
 test -f TEMPLATE_UNINITIALIZED || { echo "Bootstrap already completed — aborting."; exit 1; }
 ```
 
-Capture the template SHA **before** any `.git/` reset. This SHA goes into the commit
-message so the bootstrapped repo records which template version it came from:
+Capture the template's provenance **before** any `.git/` reset — step 15 may delete `.git/`
+and step 12 may delete the source files, after which none of these values are recoverable:
 
 ```bash
 BOOTSTRAP_TEMPLATE_SHA="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
+BOOTSTRAP_TEMPLATE_VERSION="$(cat TEMPLATE_VERSION 2>/dev/null || echo 0)"
+BOOTSTRAP_TEMPLATE_REPO="$(git remote get-url origin 2>/dev/null || echo unknown)"
 ```
+
+The SHA goes into the commit message (step 15). All three go into `.template-version`
+(step 12), which is how the bootstrapped project later finds and applies template updates.
 
 Check required tools on PATH:
 
@@ -143,7 +150,7 @@ If no, set `GO_SKELETON=no` and `BINARY=""`.
 
 Ask: "Reset git history? [Y/n]" (default Y).
 
-If yes, set `FRESH_GIT=yes`. The template's commit history will be discarded in step 14.
+If yes, set `FRESH_GIT=yes`. The template's commit history will be discarded in step 15.
 
 ---
 
@@ -381,7 +388,39 @@ sed -i \
 
 ---
 
-### 12. Delete TEMPLATE_UNINITIALIZED
+### 12. Stamp template version
+
+Write the provenance captured in step 0 into `.template-version` at the project root:
+
+```bash
+cat > .template-version <<EOF
+TEMPLATE_REPO=${BOOTSTRAP_TEMPLATE_REPO}
+TEMPLATE_VERSION=${BOOTSTRAP_TEMPLATE_VERSION}
+TEMPLATE_SHA=${BOOTSTRAP_TEMPLATE_SHA}
+BOOTSTRAPPED_AT=$(date -u +%Y-%m-%d)
+EOF
+```
+
+This is the scaffolded project's only durable link back to the template: step 15 may delete
+`.git/`, and the bootstrap commit message is absent entirely when `COMMIT=no`. The agent
+working in that project reads this file to decide which template changelog entries it still
+needs — see the **Template updates** section of the generated root `AGENTS.md`. Keep it
+committed; do not gitignore it.
+
+Then remove the template's own version artifacts from the project:
+
+```bash
+rm -f TEMPLATE_VERSION CHANGELOG.md
+```
+
+`TEMPLATE_VERSION` tracks the template rather than the project, and `.template-version`
+supersedes it. `CHANGELOG.md` goes so the name stays free for the project's own release notes;
+catching up fetches the upstream copy anyway, and a stale local copy would only mislead. Both
+files stay in the template repo for the next bootstrap.
+
+---
+
+### 13. Delete TEMPLATE_UNINITIALIZED
 
 Remove the sentinel file. This is the point of no return — after this, the root
 `AGENTS.md` state-detection logic will no longer treat the repo as unbootstrapped:
@@ -392,7 +431,7 @@ rm TEMPLATE_UNINITIALIZED
 
 ---
 
-### 13. Optionally delete bootstrap/
+### 14. Optionally delete bootstrap/
 
 If `KEEP_BOOTSTRAP=no`:
 
@@ -405,7 +444,7 @@ a reference for adding services later.
 
 ---
 
-### 14. Optionally reset git and commit
+### 15. Optionally reset git and commit
 
 If `FRESH_GIT=yes`:
 
@@ -421,11 +460,13 @@ git add .
 git commit -m "Bootstrap from mehr-it/ai-template-go@${BOOTSTRAP_TEMPLATE_SHA}"
 ```
 
-The `BOOTSTRAP_TEMPLATE_SHA` captured in step 0 records which template version was used.
+The `BOOTSTRAP_TEMPLATE_SHA` captured in step 0 records which template revision was used. The
+commit subject is a convenience only — `.template-version` from step 12 is the authoritative
+record, and it survives `COMMIT=no`.
 
 ---
 
-### 15. Post-bootstrap validation
+### 16. Post-bootstrap validation
 
 Run these checks. None require Docker to be running — `compose config` is a pure render.
 
@@ -475,6 +516,24 @@ find . -name '*.sh' \
   || echo "FAIL: bash -n sweep"
 ```
 
+**Template version stamp** — verifies step 12 ran. Without `.template-version` the project
+cannot later work out which template changelog entries it is missing:
+
+```bash
+if [[ ! -f .template-version ]]; then
+  echo "FAIL: .template-version missing — re-run step 12"
+elif [[ -f TEMPLATE_VERSION || -f CHANGELOG.md ]]; then
+  echo "FAIL: step 12 did not remove the template's own TEMPLATE_VERSION / CHANGELOG.md"
+else
+  ( . ./.template-version
+    if [[ -n "${TEMPLATE_REPO}" && -n "${TEMPLATE_VERSION}" && -n "${TEMPLATE_SHA}" ]]; then
+      echo "OK: .template-version → v${TEMPLATE_VERSION} @ ${TEMPLATE_SHA}"
+    else
+      echo "FAIL: .template-version is missing TEMPLATE_REPO / TEMPLATE_VERSION / TEMPLATE_SHA"
+    fi )
+fi
+```
+
 **Placeholder sweep** — must return empty:
 
 ```bash
@@ -491,11 +550,11 @@ else
 fi
 ```
 
-If any check fails, report the failure and stop. Do not proceed to step 16.
+If any check fails, report the failure and stop. Do not proceed to step 17.
 
 ---
 
-### 16. Success summary
+### 17. Success summary
 
 Print a completion block:
 
@@ -509,7 +568,9 @@ Print a completion block:
   Go skeleton: <yes/no>
   Git:       <"reset + committed" / "committed" / "no commit">
   Bootstrap dir: <"kept" / "removed">
-  Template SHA: <BOOTSTRAP_TEMPLATE_SHA>
+  Template:  v<BOOTSTRAP_TEMPLATE_VERSION> @ <BOOTSTRAP_TEMPLATE_SHA>
+             (recorded in .template-version; see "Template updates" in AGENTS.md
+              to pull in later template changes)
 
 Next steps:
   cd <TARGET_DIR>/dev-container

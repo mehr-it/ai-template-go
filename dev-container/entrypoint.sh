@@ -40,15 +40,18 @@ npx -y skills add mattpocock/skills -g -a opencode -s '*' -y --copy \
 npx -y github:JuliusBrussee/caveman -- --only opencode --non-interactive \
   || echo "WARNING: caveman install failed (offline?) — keeping previous install."
 
-# Wrapper: launch opencode with a plugin-less config. Must keep the shebang
+# Wrapper: launch opencode with a plugin-less config. OPENCODE_CONFIG (a single
+# config file) does not isolate plugins — a separate config directory via
+# OPENCODE_CONFIG_DIR does. The directory is bind-mounted from
+# dev-container/opencode-plain/config/ on the host. Must keep the shebang
 # (a single `echo` line without one will not exec reliably).
 mkdir -p "$HOME/.local/bin"
-cat > "$HOME/.local/bin/opencode-ohno" <<'EOF'
+cat > "$HOME/.local/bin/oc-plain" <<'EOF'
 #!/usr/bin/env bash
-export OPENCODE_CONFIG="$HOME/.config/opencode/opencode-no-open-agent.jsonc"
+export OPENCODE_CONFIG_DIR="$HOME/.config/opencode-plain"
 exec opencode "$@"
 EOF
-chmod +x "$HOME/.local/bin/opencode-ohno"
+chmod +x "$HOME/.local/bin/oc-plain"
 
 cd /home/ubuntu/workspace
 codegraph init

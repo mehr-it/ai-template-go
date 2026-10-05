@@ -15,6 +15,10 @@ services:
     volumes:
       - ./opencode/config/:/home/ubuntu/.config/opencode
 
+      # Plugin-less opencode config dir for the oc-plain wrapper (see
+      # entrypoint.sh). Selected via OPENCODE_CONFIG_DIR.
+      - ./opencode-plain/config/:/home/ubuntu/.config/opencode-plain
+
       # AI session stores at repo root: isolated from host sessions, persistent
       # across container recreation, shared across all worktrees inside the
       # container. Opencode/Claude internally namespace sessions by CWD, so the

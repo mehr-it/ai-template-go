@@ -303,3 +303,85 @@ bash -n dev-container/entrypoint.sh || { echo "FAIL: entrypoint syntax error"; f
 grep -q 'On every container start the entrypoint installs' AGENTS.md || { echo "FAIL: AGENTS.md note missing"; fail=1; }
 [ "$fail" -eq 0 ] && echo "OK: skills + agents retrofit applied" || echo "FAIL"
 ```
+
+## [3] 2026-10-05 — Fix the plugin-less opencode wrapper (oc-plain)
+
+**Scope:** retrofit
+**Touches:** `dev-container/entrypoint.sh`, `dev-container/docker-compose.yml`, `dev-container/opencode-plain/config/.gitignore`
+
+### What changed
+
+The `opencode-ohno` wrapper never worked: it exported `OPENCODE_CONFIG` pointing at
+`~/.config/opencode/opencode-no-open-agent.jsonc`, a file no part of the template creates — and
+a single config file does not suppress plugins installed in the config directory anyway. The
+wrapper is replaced by `oc-plain`, which exports
+`OPENCODE_CONFIG_DIR="$HOME/.config/opencode-plain"` so opencode runs from a separate,
+plugin-free config directory. That directory is bind-mounted from the new
+`dev-container/opencode-plain/config/` on the host; a tracked `.gitignore` there keeps runtime
+artifacts (`node_modules/`, `package.json`, lockfiles, user `opencode.jsonc`) out of git and
+makes the mount source exist with the right owner before docker can auto-create it as root.
+
+### Why it matters
+
+Without it, there is no working way to launch opencode without plugins inside the container:
+`opencode-ohno` points at a nonexistent file, and plugins from the default
+`~/.config/opencode` load regardless.
+
+### Retrofit
+
+1. Clone the template and copy the new config directory:
+
+   ```bash
+   . ./.template-version
+   UPSTREAM="$(mktemp -d)/ai-template"
+   git clone --depth 1 "${TEMPLATE_REPO}" "${UPSTREAM}"
+   mkdir -p dev-container/opencode-plain/config
+   cp "${UPSTREAM}/dev-container/opencode-plain/config/.gitignore" \
+      dev-container/opencode-plain/config/.gitignore
+   ```
+
+2. Add the bind mount to `dev-container/docker-compose.yml`, directly after the existing
+   `./opencode/config/` volume line:
+
+   ```yaml
+         # Plugin-less opencode config dir for the oc-plain wrapper (see
+         # entrypoint.sh). Selected via OPENCODE_CONFIG_DIR.
+         - ./opencode-plain/config/:/home/ubuntu/.config/opencode-plain
+   ```
+
+3. Replace the wrapper block in `dev-container/entrypoint.sh` (from the
+   `# Wrapper: launch opencode` comment through `chmod +x "$HOME/.local/bin/opencode-ohno"`)
+   with the upstream block:
+
+   ```bash
+   sed -n '/^# Wrapper: launch opencode/,/^chmod +x "\$HOME\/\.local\/bin\/oc-plain"/p' \
+     "${UPSTREAM}/dev-container/entrypoint.sh" > /tmp/oc-plain-block
+   awk 'NR==FNR{block=block $0 ORS; next}
+   /^# Wrapper: launch opencode/{skip=1; printf "%s", block}
+   /^chmod \+x "\$HOME\/\.local\/bin\/opencode-ohno"/{skip=0; next}
+   !skip' /tmp/oc-plain-block dev-container/entrypoint.sh > /tmp/entrypoint.new \
+     && mv /tmp/entrypoint.new dev-container/entrypoint.sh && chmod +x dev-container/entrypoint.sh
+   ```
+
+   If your entrypoint diverged and the `# Wrapper: launch opencode` anchor or the
+   `opencode-ohno` lines are gone, delete any old wrapper by hand and insert the upstream
+   block before the `cd /home/ubuntu/workspace` line.
+
+4. Recreate the container (`docker compose up -d --force-recreate` in `dev-container/`) so
+   the new mount and wrapper take effect.
+
+### Verify
+
+```bash
+fail=0
+grep -q 'OPENCODE_CONFIG_DIR="\$HOME/.config/opencode-plain"' dev-container/entrypoint.sh \
+  || { echo "FAIL: entrypoint lacks oc-plain wrapper"; fail=1; }
+! grep -q 'opencode-ohno' dev-container/entrypoint.sh \
+  || { echo "FAIL: old opencode-ohno wrapper still present"; fail=1; }
+grep -q 'opencode-plain/config/:/home/ubuntu/.config/opencode-plain' dev-container/docker-compose.yml \
+  || { echo "FAIL: compose mount missing"; fail=1; }
+[ -f dev-container/opencode-plain/config/.gitignore ] \
+  || { echo "FAIL: opencode-plain config dir missing"; fail=1; }
+bash -n dev-container/entrypoint.sh || { echo "FAIL: entrypoint syntax error"; fail=1; }
+[ "$fail" -eq 0 ] && echo "OK: oc-plain retrofit applied" || echo "FAIL"
+```

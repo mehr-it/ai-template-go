@@ -33,6 +33,10 @@ docker compose up -d
 docker exec -it <name>-dev bash
 ```
 
+The first `docker compose up` needs network access: the container entrypoint installs the
+latest agent skills (mattpocock/skills and the caveman skill family with its cavecrew
+subagents) on every start. Offline starts log a warning and keep the previous install.
+
 Inside the container, bring up the inner stack:
 
 ```bash

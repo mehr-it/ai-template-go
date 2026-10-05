@@ -1,0 +1,15 @@
+# This directory is bind-mounted to the container's ~/.config/opencode.
+# dev-container/entrypoint.sh installs skills (mattpocock/skills) and the
+# caveman opencode plugin (JuliusBrussee/caveman) into it on every container
+# start, so installer-managed content is ignored. Only the hand-maintained
+# files whitelisted below are tracked.
+*
+!.gitignore
+!agents/
+agents/*
+!agents/orchestrator.md
+!agents/swarm-planer.md
+!skills/
+skills/*
+!skills/run-tickets/
+!skills/run-tickets/**

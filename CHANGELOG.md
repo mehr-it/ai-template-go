@@ -218,3 +218,88 @@ else
   echo "FAIL: .template-version incomplete or AGENTS.md not updated"
 fi
 ```
+
+## [2] 2026-10-05 — Install agent skills and custom subagents into the dev container
+
+**Scope:** retrofit
+**Touches:** `dev-container/entrypoint.sh`, `dev-container/opencode/config/.gitignore`, `dev-container/opencode/config/agents/orchestrator.md`, `dev-container/opencode/config/agents/swarm-planer.md`, `dev-container/opencode/config/skills/run-tickets/SKILL.md`, `bootstrap/AGENTS.md.tpl`, `README.md`
+
+### What changed
+
+The container entrypoint now installs two upstream skill sets on every start, unpinned and
+idempotent: all skills from `mattpocock/skills` via `npx -y skills add mattpocock/skills -g
+-a opencode -s '*' -y --copy`, and the caveman skill family plus cavecrew subagents via the
+native opencode installer `npx -y github:JuliusBrussee/caveman -- --only opencode
+--non-interactive`. Install failures are non-fatal; an offline start keeps the previous
+install. Three hand-maintained files are vendored into `dev-container/opencode/config/`
+(delivered by the existing bind mount to the container's `~/.config/opencode`): the
+`orchestrator` and `swarm-planer` agents and the `run-tickets` skill. A `.gitignore` in that
+directory ignores everything installer-written and whitelists only the vendored files; the
+old `.gitkeep` is gone. `bootstrap/AGENTS.md.tpl` documents the setup in the generated
+project `AGENTS.md`, and the template `README.md` notes that the first `docker compose up`
+needs network access.
+
+### Why it matters
+
+Without it, agents in the container run bare: no engineering skills, no token-saving caveman
+voice, no cavecrew/orchestrator subagents, and anything the installers write into the bind
+mount would get committed by accident.
+
+### Retrofit
+
+1. Clone the template and copy the vendored config directory:
+
+   ```bash
+   . ./.template-version
+   UPSTREAM="$(mktemp -d)/ai-template"
+   git clone --depth 1 "${TEMPLATE_REPO}" "${UPSTREAM}"
+   mkdir -p dev-container/opencode/config
+   cp -r "${UPSTREAM}/dev-container/opencode/config/." dev-container/opencode/config/
+   rm -f dev-container/opencode/config/.gitkeep
+   ```
+
+2. Splice the installer block into `dev-container/entrypoint.sh`, immediately before the
+   `# Wrapper: launch opencode` comment:
+
+   ```bash
+   sed -n '/^# Agent skills + caveman plugin/,/caveman install failed/p' \
+     "${UPSTREAM}/dev-container/entrypoint.sh" > /tmp/skills-block
+   printf '\n' >> /tmp/skills-block
+   awk 'NR==FNR{block=block $0 ORS; next} /^# Wrapper: launch opencode/{printf "%s", block} {print}' \
+     /tmp/skills-block dev-container/entrypoint.sh > /tmp/entrypoint.new \
+     && mv /tmp/entrypoint.new dev-container/entrypoint.sh && chmod +x dev-container/entrypoint.sh
+   ```
+
+   If your entrypoint diverged and the `# Wrapper: launch opencode` anchor is gone, insert the
+   block from the upstream file by hand after the MCP package install section.
+
+3. Add the skills note to the root `AGENTS.md`, after the sentence ending
+   "Run your agent from there.":
+
+   ```bash
+   sed -n '/^On every container start the entrypoint installs/,/reuse the previous install\./p' \
+     "${UPSTREAM}/bootstrap/AGENTS.md.tpl" > /tmp/skills-note
+   sed -i '/Run your agent from there\.$/{r /tmp/skills-note
+   }' AGENTS.md
+   printf 'check AGENTS.md: the inserted paragraph needs a blank line before it\n'
+   ```
+
+4. Restart the container (`docker compose up -d --force-recreate` in `dev-container/`) with
+   network access so the first install runs.
+
+### Verify
+
+```bash
+fail=0
+for f in dev-container/opencode/config/.gitignore \
+         dev-container/opencode/config/agents/orchestrator.md \
+         dev-container/opencode/config/agents/swarm-planer.md \
+         dev-container/opencode/config/skills/run-tickets/SKILL.md; do
+  [ -f "$f" ] || { echo "FAIL: $f missing"; fail=1; }
+done
+grep -q 'skills add mattpocock/skills' dev-container/entrypoint.sh || { echo "FAIL: entrypoint lacks mattpocock installer"; fail=1; }
+grep -q 'github:JuliusBrussee/caveman' dev-container/entrypoint.sh || { echo "FAIL: entrypoint lacks caveman installer"; fail=1; }
+bash -n dev-container/entrypoint.sh || { echo "FAIL: entrypoint syntax error"; fail=1; }
+grep -q 'On every container start the entrypoint installs' AGENTS.md || { echo "FAIL: AGENTS.md note missing"; fail=1; }
+[ "$fail" -eq 0 ] && echo "OK: skills + agents retrofit applied" || echo "FAIL"
+```

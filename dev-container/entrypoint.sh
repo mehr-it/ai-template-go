@@ -28,6 +28,18 @@ if [ "$needs_install" = true ]; then
   npm install --prefix "$MCP_DIR" "${MCP_PACKAGES[@]}"
 fi
 
+# Agent skills + caveman plugin: refreshed to latest upstream on every start
+# (deliberately unpinned). Both installers are idempotent. Targets resolve to
+# ~/.config/opencode, which is bind-mounted from dev-container/opencode/config/
+# on the host — a .gitignore there keeps installer output out of git, while
+# hand-maintained agents/skills (orchestrator, swarm-planer, run-tickets) are
+# tracked. Non-fatal: an offline start keeps whatever a previous start installed.
+echo "Installing agent skills (mattpocock/skills, JuliusBrussee/caveman)..."
+npx -y skills add mattpocock/skills -g -a opencode -s '*' -y --copy \
+  || echo "WARNING: mattpocock/skills install failed (offline?) — keeping previous install."
+npx -y github:JuliusBrussee/caveman -- --only opencode --non-interactive \
+  || echo "WARNING: caveman install failed (offline?) — keeping previous install."
+
 # Wrapper: launch opencode with a plugin-less config. Must keep the shebang
 # (a single `echo` line without one will not exec reliably).
 mkdir -p "$HOME/.local/bin"

@@ -16,6 +16,13 @@ docker exec -it __project_prefix__-dev bash
 
 OpenCode and Claude Code are preinstalled inside the container. Run your agent from there.
 
+On every container start the entrypoint installs the latest agent skills and subagents: the
+mattpocock/skills set (grilling, tdd, triage, to-tickets, …), the caveman token-saving skill
+family with its cavecrew subagents (JuliusBrussee/caveman, auto-activates), and the vendored
+`run-tickets` skill plus `orchestrator`/`swarm-planer` agents from
+`dev-container/opencode/config/`. The first start needs network access for the installs;
+later offline starts reuse the previous install.
+
 ## AI session storage
 
 Credentials and session data are split:

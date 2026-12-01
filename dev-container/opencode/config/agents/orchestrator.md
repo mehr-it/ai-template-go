@@ -1,7 +1,6 @@
 ---
 description: Orchestrate-only build agent. Delegates all work to subagents via task; keeps own context minimal.
 mode: primary
-model: anthropic/claude-opus-5
 temperature: 0.1
 permission:
   read: deny

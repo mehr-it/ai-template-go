@@ -5,6 +5,7 @@
 # files whitelisted below are tracked.
 *
 !.gitignore
+!opencode.json
 !agents/
 agents/*
 !agents/orchestrator.md

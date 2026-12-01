@@ -56,4 +56,29 @@ chmod +x "$HOME/.local/bin/oc-plain"
 cd /home/ubuntu/workspace
 codegraph init
 
+# Sanity check on the default model. opencode resolves {env:AGENT_DEFAULT_MODEL}
+# in ~/.config/opencode/opencode.json but does not validate the result at load
+# time: a value without a slash is accepted silently and only fails once a
+# request is sent. Warn early so the cause is obvious. Advisory only — a bad
+# value must not stop the container from starting.
+#
+# The warning goes to stderr *and* to a log file, because the opencode TUI
+# clears the screen the moment it starts and a line printed here would never be
+# read. The log sits beside the session data in ~/.local/share/opencode/, which
+# is bind-mounted to the host, so it survives a container recreate. Logging is
+# best-effort: a read-only or missing directory must not abort the start.
+STARTUP_WARNINGS_LOG="$HOME/.local/share/opencode/startup-warnings.log"
+warn_startup() {
+  echo "$1" >&2
+  {
+    mkdir -p "$(dirname "$STARTUP_WARNINGS_LOG")" \
+      && printf '%s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$1" >> "$STARTUP_WARNINGS_LOG"
+  } || true
+}
+
+case "${AGENT_DEFAULT_MODEL:-}" in
+  */*) ;;
+  *) warn_startup "WARN: AGENT_DEFAULT_MODEL='${AGENT_DEFAULT_MODEL:-}' is not in provider/model form; opencode will accept it silently and fail at request time" ;;
+esac
+
 exec opencode "$@"

@@ -12,6 +12,7 @@ services:
       - HOME=/home/ubuntu
       - UID=${UID:-1000}
       - GID=${GID:-1000}
+      - AGENT_DEFAULT_MODEL=${AGENT_DEFAULT_MODEL:-anthropic/claude-opus-5}
     volumes:
       - ./opencode/config/:/home/ubuntu/.config/opencode
 

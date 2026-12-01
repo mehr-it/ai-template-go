@@ -32,6 +32,8 @@ Credentials and session data are split:
 
 `.ai-sessions/` is gitignored. **`git clean -fdx` will wipe it** — use `git clean -fdx -e .ai-sessions` if you want to preserve session history through a clean.
 
+The container reads its default opencode model from `AGENT_DEFAULT_MODEL`, which you can set in `dev-container/.env`; without it the default is `anthropic/claude-opus-5`. It applies to every agent that does not pin a `model:` in its own frontmatter. The same file is where provider API keys go (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, …) — `docker compose` loads all of it via `env_file: .env`, and opencode registers a provider as soon as it finds the key in the environment. Keys are only read from there, never committed: `dev-container/.env` is gitignored.
+
 ## Parallel worktrees for test isolation
 
 Integration tests need isolated services. Each agent works in its own git worktree under `.worktrees/<name>/` and brings up a private inner stack there. See `dev-container-inner/AGENTS.md` for the full picture.

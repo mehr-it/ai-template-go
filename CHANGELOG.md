@@ -385,3 +385,178 @@ grep -q 'opencode-plain/config/:/home/ubuntu/.config/opencode-plain' dev-contain
 bash -n dev-container/entrypoint.sh || { echo "FAIL: entrypoint syntax error"; fail=1; }
 [ "$fail" -eq 0 ] && echo "OK: oc-plain retrofit applied" || echo "FAIL"
 ```
+
+## [4] 2026-11-10 — Read the container's default opencode model from AGENT_DEFAULT_MODEL
+
+**Scope:** retrofit
+**Touches:** `dev-container/opencode/config/opencode.json`, `dev-container/opencode/config/.gitignore`, `dev-container/docker-compose.yml`, `dev-container/.env.example`, `dev-container/entrypoint.sh`, `dev-container/opencode/config/agents/orchestrator.md`, `dev-container/opencode/config/agents/swarm-planer.md`, `bootstrap/AGENTS.md.tpl`
+
+### What changed
+
+The default model for opencode inside the container is no longer pinned per agent. A new
+tracked `dev-container/opencode/config/opencode.json` sets the top-level `model` key to
+`{env:AGENT_DEFAULT_MODEL}`, the deny-all `.gitignore` in that directory whitelists the file,
+and `dev-container/docker-compose.yml` passes the variable into the container as
+`AGENT_DEFAULT_MODEL=${AGENT_DEFAULT_MODEL:-anthropic/claude-opus-5}`. The
+`model: anthropic/claude-opus-5` frontmatter line is gone from the `orchestrator` and
+`swarm-planer` agents, so both now follow that default. `dev-container/entrypoint.sh` warns
+when the variable contains no slash — non-fatally, and to both stderr and
+`~/.local/share/opencode/startup-warnings.log`, because the opencode TUI clears the screen
+before a line on stderr can be read — and
+`dev-container/.env.example` documents both the variable and the fact that provider API keys
+placed in `dev-container/.env` already reach the container through the existing
+`env_file: .env`. The file is `.json`, not `.jsonc`, because the root `.gitignore` ignores
+`opencode.jsonc` globally.
+
+### Why it matters
+
+Switching models previously meant editing every agent file, because an agent's frontmatter
+`model:` always overrides the top-level `model` key — which is why those two lines had to go.
+Nothing changes for a project that sets nothing: the compose fallback is the model that was
+pinned before. The fallback also matters because `{env:VAR}` resolves an unset variable to the
+empty string with no warning, and opencode does not validate the model string at load time;
+the entrypoint guard catches a malformed value that would otherwise surface as a failure on the
+first request. Keys are the other half: opencode auto-registers a catalog provider as soon as
+its documented variable (for example `ANTHROPIC_API_KEY`) is present in the environment, so a
+key in `dev-container/.env` is enough to use that provider. To opt an agent back out, re-add
+`model:` to its frontmatter.
+
+### Retrofit
+
+1. Clone the template and copy the new config file in. Add the whitelist line **before**
+   `git add`, or the file stays ignored:
+
+   ```bash
+   . ./.template-version
+   UPSTREAM="$(mktemp -d)/ai-template"
+   git clone --depth 1 "${TEMPLATE_REPO}" "${UPSTREAM}"
+   grep -qx '!opencode.json' dev-container/opencode/config/.gitignore \
+     || sed -i '/^!\.gitignore$/a !opencode.json' dev-container/opencode/config/.gitignore
+   cp "${UPSTREAM}/dev-container/opencode/config/opencode.json" \
+      dev-container/opencode/config/opencode.json
+   ```
+
+   If your project already keeps its own `opencode.json` there, merge the `model` key into it
+   instead of overwriting — opencode deep-merges configs, and this directory is the lowest
+   precedence layer, so a workspace-level `opencode.json(c)` still wins.
+
+2. Add the environment line to `dev-container/docker-compose.yml`, after the existing `GID`
+   entry in the `environment:` block:
+
+   ```bash
+   if ! grep -q 'AGENT_DEFAULT_MODEL' dev-container/docker-compose.yml; then
+     awk '/^      - GID=/ { print; print "      - AGENT_DEFAULT_MODEL=${AGENT_DEFAULT_MODEL:-anthropic/claude-opus-5}"; next } { print }' \
+       dev-container/docker-compose.yml > /tmp/compose.new \
+       && mv /tmp/compose.new dev-container/docker-compose.yml
+   fi
+   ```
+
+   If your `environment:` block diverged and the `GID` anchor is gone, add the line by hand.
+
+3. Append the upstream documentation block to `dev-container/.env.example`. It is
+   placeholder-free and copies verbatim:
+
+   ```bash
+   if ! grep -q 'AGENT_DEFAULT_MODEL' dev-container/.env.example; then
+     printf '\n' >> dev-container/.env.example
+     sed -n '/^# Default model for opencode/,$p' "${UPSTREAM}/dev-container/.env.example" \
+       >> dev-container/.env.example
+   fi
+   ```
+
+   Your own `dev-container/.env` needs no edit — the compose fallback supplies the default.
+
+4. Splice the model guard into `dev-container/entrypoint.sh`, immediately after the
+   `codegraph init` line. That line is the anchor precisely because it occurs exactly once:
+   `exec opencode "$@"` would be the more obvious choice, but it appears twice at column 0 —
+   once inside the `oc-plain` heredoc and once as the real exec — so anchoring on it injects
+   the guard twice, the second copy landing inside the generated wrapper script.
+
+   ```bash
+   if ! grep -q 'AGENT_DEFAULT_MODEL' dev-container/entrypoint.sh; then
+     printf '\n' > /tmp/model-guard
+     sed -n '/^# Sanity check on the default model/,/^esac$/p' \
+       "${UPSTREAM}/dev-container/entrypoint.sh" >> /tmp/model-guard
+     awk 'NR==FNR{block=block $0 ORS; next} {print} /^codegraph init$/{printf "%s", block}' \
+       /tmp/model-guard dev-container/entrypoint.sh > /tmp/entrypoint.new \
+       && mv /tmp/entrypoint.new dev-container/entrypoint.sh \
+       && chmod +x dev-container/entrypoint.sh
+   fi
+   ```
+
+   The leading blank line in `/tmp/model-guard` separates the guard from `codegraph init`; the
+   blank line that already preceded `exec opencode "$@"` then separates the guard from the exec.
+
+   If your entrypoint has no `codegraph init` line, paste the whole block — comment, log helper
+   and `case` — from the upstream file anywhere before whatever launches opencode.
+
+5. Delete the pinned model from both agents. The range restricts the deletion to the
+   frontmatter, so a `model:` line inside the prose body survives:
+
+   ```bash
+   sed -i '1,/^---$/{/^model:/d}' \
+     dev-container/opencode/config/agents/orchestrator.md \
+     dev-container/opencode/config/agents/swarm-planer.md
+   ```
+
+   Any other agent file that pins a model keeps its pin — that is the documented opt-out.
+
+6. Add the note to your root `AGENTS.md`, after the credential/session-storage bullets. The
+   temp file starts with a blank line so the note becomes its own paragraph instead of merging
+   into the end of the `.ai-sessions` one:
+
+   ```bash
+   if ! grep -q 'AGENT_DEFAULT_MODEL' AGENTS.md; then
+     printf '\n' > /tmp/model-note
+     sed -n '/^The container reads its default opencode model/p' \
+       "${UPSTREAM}/bootstrap/AGENTS.md.tpl" >> /tmp/model-note
+     sed -i '/^`\.ai-sessions\/` is gitignored\./r /tmp/model-note' AGENTS.md
+   fi
+   ```
+
+   If your `AGENTS.md` has drifted and the `.ai-sessions` anchor is gone, the `sed` matches
+   nothing and inserts nothing; add the paragraph wherever your file documents
+   `dev-container/.env`.
+
+7. Recreate the container (`docker compose up -d --force-recreate` in `dev-container/`) so the
+   new environment variable reaches opencode.
+
+### Verify
+
+The `AGENTS.md` check looks in two places on purpose: a bootstrapped project carries the note in
+its root `AGENTS.md`, while the template repo itself carries it in `bootstrap/AGENTS.md.tpl`.
+
+```bash
+fail=0
+if command -v jq >/dev/null 2>&1; then
+  jq -e '.model == "{env:AGENT_DEFAULT_MODEL}"' dev-container/opencode/config/opencode.json >/dev/null \
+    || { echo "FAIL: opencode.json missing, unparseable, or not reading {env:AGENT_DEFAULT_MODEL}"; fail=1; }
+else
+  echo "SKIP: jq unavailable — reading opencode.json as text instead"
+  grep -q '{env:AGENT_DEFAULT_MODEL}' dev-container/opencode/config/opencode.json \
+    || { echo "FAIL: opencode.json has no {env:AGENT_DEFAULT_MODEL} value"; fail=1; }
+fi
+if docker compose version >/dev/null 2>&1; then
+  docker compose -f dev-container/docker-compose.yml config 2>/dev/null | grep -q 'AGENT_DEFAULT_MODEL' \
+    || { echo "FAIL: compose does not render AGENT_DEFAULT_MODEL"; fail=1; }
+else
+  echo "SKIP: docker compose unavailable — reading the compose file as text instead"
+  grep -q 'AGENT_DEFAULT_MODEL' dev-container/docker-compose.yml \
+    || { echo "FAIL: compose file has no AGENT_DEFAULT_MODEL line"; fail=1; }
+fi
+bash -n dev-container/entrypoint.sh || { echo "FAIL: entrypoint syntax error"; fail=1; }
+grep -q 'AGENT_DEFAULT_MODEL' dev-container/entrypoint.sh \
+  || { echo "FAIL: entrypoint lacks the model guard"; fail=1; }
+grep -q 'startup-warnings.log' dev-container/entrypoint.sh \
+  || { echo "FAIL: entrypoint guard does not log the warning to startup-warnings.log"; fail=1; }
+guards=$(grep -c '^# Sanity check on the default model' dev-container/entrypoint.sh || true)
+[ "$guards" -eq 1 ] \
+  || { echo "FAIL: model guard appears ${guards} times in the entrypoint, expected exactly 1"; fail=1; }
+grep -q 'AGENT_DEFAULT_MODEL' AGENTS.md bootstrap/AGENTS.md.tpl 2>/dev/null \
+  || { echo "FAIL: no AGENTS.md note about AGENT_DEFAULT_MODEL — step 6 did not apply"; fail=1; }
+for a in orchestrator swarm-planer; do
+  ! grep -q '^model:' "dev-container/opencode/config/agents/${a}.md" \
+    || { echo "FAIL: ${a}.md still pins a model"; fail=1; }
+done
+[ "$fail" -eq 0 ] && echo "OK: AGENT_DEFAULT_MODEL retrofit applied" || echo "FAIL"
+```

@@ -1,7 +1,6 @@
 ---
 description: Orchestrate-only plan agent. Delegates research to explore/scout subagents, produces a plan, makes no changes.
 mode: primary
-model: anthropic/claude-opus-5
 temperature: 0.1
 permission:
   read: deny

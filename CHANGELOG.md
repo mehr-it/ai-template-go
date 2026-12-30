@@ -560,3 +560,101 @@ for a in orchestrator swarm-planer; do
 done
 [ "$fail" -eq 0 ] && echo "OK: AGENT_DEFAULT_MODEL retrofit applied" || echo "FAIL"
 ```
+
+## [5] 2026-12-30 — Add the add-todo skill and the .ai/todo local todo list
+
+**Scope:** retrofit
+**Touches:** `dev-container/opencode/config/skills/add-todo/SKILL.md`, `dev-container/opencode/config/.gitignore`, `dev-container/opencode/config/skills/run-tickets/SKILL.md`, `bootstrap/AGENTS.md.tpl`
+
+### What changed
+
+A new vendored skill, `add-todo`, defines a committed, per-repo todo list at `.ai/todo/`:
+`INDEX.md` lists open todos one line each, `open/` holds the open todo files, and `archive/`
+holds closed ones as the history. Todo files are named `YYYY-MM-DD-<slug>.md`, carry `created`
+and `source` front-matter (no priority), and have `## What`, `## Why / context` and
+`## Done when` sections. Closing a todo appends a `## Resolution` section, moves the file to
+`archive/` with `git mv` and removes its `INDEX.md` line, all in the same commit as the fix;
+dropping and promoting to a spec or tickets work the same way. The skill creates the
+directories lazily on first use, so no bootstrap step is involved. The deny-all `.gitignore`
+in `dev-container/opencode/config/` whitelists the new skill. The `run-tickets`
+implementing-subagent contract now tells subagents to file out-of-scope findings with
+`add-todo` (previously "if the repo has one") and to list them in their report. The generated
+root `AGENTS.md` gains a short **Todos** section after the worktree section, and the skills
+paragraph names `add-todo` alongside `run-tickets`.
+
+### Why it matters
+
+Without it, out-of-scope findings made mid-task are either fixed outside the task's scope or
+lost when the session ends. Session-local todo tools do not survive the session and do not
+cross worktrees; a committed directory with date-prefixed filenames merges with branches
+without collisions. Without the whitelist line the skill file stays ignored and never reaches
+git.
+
+### Retrofit
+
+1. Clone the template, whitelist the skill **before** copying it, then copy it in:
+
+   ```bash
+   . ./.template-version
+   UPSTREAM="$(mktemp -d)/ai-template"
+   git clone --depth 1 "${TEMPLATE_REPO}" "${UPSTREAM}"
+   if ! grep -qx '!skills/add-todo/' dev-container/opencode/config/.gitignore; then
+     printf '!skills/add-todo/\n!skills/add-todo/**\n' >> dev-container/opencode/config/.gitignore
+   fi
+   mkdir -p dev-container/opencode/config/skills/add-todo
+   cp "${UPSTREAM}/dev-container/opencode/config/skills/add-todo/SKILL.md" \
+      dev-container/opencode/config/skills/add-todo/SKILL.md
+   ```
+
+2. Update the `run-tickets` skill. If you never modified it, copy the upstream file over it:
+
+   ```bash
+   cp "${UPSTREAM}/dev-container/opencode/config/skills/run-tickets/SKILL.md" \
+      dev-container/opencode/config/skills/run-tickets/SKILL.md
+   ```
+
+   If you did modify it, edit by hand instead: in the implementing-subagent contract, make the
+   out-of-scope bullet read "load skill `add-todo` and file each as a todo in `.ai/todo/`; do
+   not fix them. List the todos filed in the report.", and add "todos filed" to the report
+   bullet.
+
+3. Insert the **Todos** section into your root `AGENTS.md`, directly before `## Layout`. It is
+   placeholder-free and copies verbatim:
+
+   ```bash
+   if ! grep -q '^## Todos' AGENTS.md; then
+     sed -n '/^## Todos/,/^## Layout/{/^## Layout/!p}' "${UPSTREAM}/bootstrap/AGENTS.md.tpl" \
+       > /tmp/todos-section
+     sed -i '/^## Layout/{
+   e cat /tmp/todos-section
+   }' AGENTS.md
+   fi
+   ```
+
+   If your `AGENTS.md` has no `## Layout` heading, paste the section from the upstream file
+   wherever your file describes the workflow. Optionally also add `add-todo` to the paragraph
+   that lists the vendored skills.
+
+4. Do not create `.ai/todo/`; the skill creates it on first use. Recreate the container
+   (`docker compose up -d --force-recreate` in `dev-container/`) or restart opencode so the
+   new skill is picked up.
+
+### Verify
+
+The `AGENTS.md` check looks in two places on purpose: a bootstrapped project carries the
+section in its root `AGENTS.md`, while the template repo itself carries it in
+`bootstrap/AGENTS.md.tpl`.
+
+```bash
+fail=0
+f=dev-container/opencode/config/skills/add-todo/SKILL.md
+[ -f "$f" ] || { echo "FAIL: $f missing"; fail=1; }
+grep -q '^name: add-todo$' "$f" 2>/dev/null || { echo "FAIL: $f has no name: add-todo frontmatter"; fail=1; }
+! git check-ignore -q "$f" || { echo "FAIL: $f is gitignored — whitelist missing"; fail=1; }
+grep -q 'load skill `add-todo`' dev-container/opencode/config/skills/run-tickets/SKILL.md \
+  || { echo "FAIL: run-tickets does not point at add-todo"; fail=1; }
+grep -q '^## Todos' AGENTS.md bootstrap/AGENTS.md.tpl 2>/dev/null \
+  || { echo "FAIL: no Todos section in AGENTS.md — step 3 did not apply"; fail=1; }
+! git check-ignore -q .ai/todo/INDEX.md || { echo "FAIL: .ai/todo/ is gitignored"; fail=1; }
+[ "$fail" -eq 0 ] && echo "OK: add-todo retrofit applied" || echo "FAIL"
+```

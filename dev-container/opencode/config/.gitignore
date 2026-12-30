@@ -14,3 +14,5 @@ agents/*
 skills/*
 !skills/run-tickets/
 !skills/run-tickets/**
+!skills/add-todo/
+!skills/add-todo/**

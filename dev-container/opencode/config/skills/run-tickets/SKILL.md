@@ -33,8 +33,8 @@ Each ticket is one `<NN>-<slug>.md` file containing: `# <NN>: <title>`, `**What 
 - Scope: exactly one ticket; give its file path. The ticket's acceptance criteria are the definition of done — verify each one before reporting success.
 - First read the repo's `AGENTS.md` and the ticket file. Match the commit style of recent `git log` for this ticket set (e.g. a `[<feature>-NN]` tag convention).
 - Discipline (inlined from /implement, which subagents cannot load): load skill `tdd` where there is a testable seam and build one red-green slice at a time; run single test files regularly and the full relevant suite once at the end; then load skill `code-review` and review the diff before committing; commit to the current branch. Never push.
-- Out-of-scope findings: file via the `add-todo` skill if the repo has one; do not fix them.
-- Report ONLY: ticket number, commit hash(es), per-criterion met/unmet, files-touched count, key decisions, blockers. Max 12 lines, no code dumps, no preamble.
+- Out-of-scope findings: load skill `add-todo` and file each as a todo in `.ai/todo/`; do not fix them. List the todos filed in the report.
+- Report ONLY: ticket number, commit hash(es), per-criterion met/unmet, files-touched count, key decisions, todos filed, blockers. Max 12 lines, no code dumps, no preamble.
 
 ## Rules
 

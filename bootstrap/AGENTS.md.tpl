@@ -19,7 +19,7 @@ OpenCode and Claude Code are preinstalled inside the container. Run your agent f
 On every container start the entrypoint installs the latest agent skills and subagents: the
 mattpocock/skills set (grilling, tdd, triage, to-tickets, …), the caveman token-saving skill
 family with its cavecrew subagents (JuliusBrussee/caveman, auto-activates), and the vendored
-`run-tickets` skill plus `orchestrator`/`swarm-planer` agents from
+`run-tickets` and `add-todo` skills plus `orchestrator`/`swarm-planer` agents from
 `dev-container/opencode/config/`. The first start needs network access for the installs;
 later offline starts reuse the previous install.
 
@@ -48,6 +48,10 @@ make dev-down
 ```
 
 `make dev-up` from the **main checkout** exits 64 by design. The inner stack is for worktrees only. If you see exit code 64, you're in the wrong directory.
+
+## Todos
+
+Out-of-scope findings and "later" work go into the local todo list at `.ai/todo/` (`INDEX.md` lists open todos, `open/` and `archive/` hold the files). Load skill `add-todo` before adding, listing, or closing a todo. Todos are committed, so they travel with your branch and merge like code; close a todo in the same commit as its fix, and list any todos you filed in your final report.
 
 ## Layout
 
